@@ -30,6 +30,10 @@ class NXClient:
     # NX-Jikkyo 通信時の User-Agent
     USER_AGENT = f'JKCommentCrawler/{__version__}'
 
+    # NX-Jikkyo API リクエストのタイムアウト (curl-cffi のタプル指定により接続上限 10 秒 / リクエスト全体上限 40 秒)
+    ## 経路寸断やサーバー停止時の接続待ちを 10 秒で切り上げつつ、大規模スレッドの応答受信には余裕を持たせる
+    REQUEST_TIMEOUT: tuple[float, float] = (10.0, 30.0)
+
     # NX-Jikkyo で運用されているニコニコ実況チャンネル ID のリスト (2024/08/15 時点)
     JIKKYO_CHANNEL_ID_LIST: list[str] = [
         'jk1',
@@ -156,12 +160,11 @@ class NXClient:
         # クラスメソッドから self.http_client にはアクセスできないため、新しい AsyncSession を作成している
         async with requests.AsyncSession(headers={'User-Agent': cls.USER_AGENT}, http_version='v1') as client:
             # スレッド情報取得 API にリクエスト
-            ## 実況チャンネル ID に紐づく過去全スレッドの情報を取得できる
-            ## 割と重いのでタイムアウトを 30 秒まで余裕を持って設定している
+            ## 接続タイムアウトと読み取りタイムアウトを分け、経路寸断時は早期に切り上げつつ重い応答は待機する
             url = f'https://nx-jikkyo.tsukumijima.net/api/v1/channels/{jikkyo_channel_id}/threads'
             print(f'[{datetime.now().isoformat(timespec="seconds")}] GET {url} (HTTP/1.1)')
             started_at = time.monotonic()
-            response = await client.get(url, timeout=30)
+            response = await client.get(url, timeout=cls.REQUEST_TIMEOUT)
             print(
                 f'NX-Jikkyo response: HTTP status {response.status_code} {len(response.content or b"")} bytes, '
                 f'elapsed {time.monotonic() - started_at:.2f}s'
@@ -215,11 +218,11 @@ class NXClient:
             comments: list[CommentResponse]
 
         # スレッド取得 API にリクエスト
-        ## 割と重いのでタイムアウトを 30 秒まで余裕を持って設定している
+        ## 接続タイムアウトと読み取りタイムアウトを分け、経路寸断時は早期に切り上げつつ重い応答は待機する
         url = f'https://nx-jikkyo.tsukumijima.net/api/v1/threads/{self.thread_id}'
         await self.print(f'[{datetime.now().isoformat(timespec="seconds")}] GET {url} (HTTP/1.1)')
         started_at = time.monotonic()
-        response = await self.http_client.get(url, timeout=30)
+        response = await self.http_client.get(url, timeout=self.REQUEST_TIMEOUT)
         await self.print(
             f'NX-Jikkyo response: HTTP status {response.status_code} {len(response.content or b"")} bytes, '
             f'elapsed {time.monotonic() - started_at:.2f}s'
