@@ -268,7 +268,7 @@ Cron で定期的に収集を実行するためのスクリプト `JKCommentCraw
 保存期間は当日を含めて最大14日間です。
 
 直近の実行ログは、最新ログへのシンボリックリンクから手軽に確認できます。  
-5分ごとのリアルタイム収集ログは `log/latest-cron_minutes.log`、前日分の過去ログ収集ログは `log/latest-cron_daily.log` にそれぞれ出力されます。
+5分ごとのリアルタイム収集ログは `log/latest-cron_minutes.log`、前日分の過去ログ収集ログは `log/latest-cron_daily.log`、2〜3日前分の再収集ログは `log/latest-cron_backfill.log` にそれぞれ出力されます。
 
 > [!TIP]  
 > 過去の圧縮ログを閲覧する際は、`zcat -f log/latest-cron_daily.log` や `zless` を利用すると展開の手間なくそのまま閲覧できます。

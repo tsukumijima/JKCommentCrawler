@@ -6,6 +6,8 @@
 # 15 00 * * * sudo -u ubuntu /home/ubuntu/JKCommentCrawler/JKCommentCrawler.sh cron_daily
 # 01 12 * * * sudo -u ubuntu /home/ubuntu/JKCommentCrawler/JKCommentCrawler.sh cron_daily
 # 15 12 * * * sudo -u ubuntu /home/ubuntu/JKCommentCrawler/JKCommentCrawler.sh cron_daily
+## 毎日 06:01 に 2〜3 日前分を再収集 (1 日超の障害からの自動復旧用)
+# 01 06 * * * sudo -u ubuntu /home/ubuntu/JKCommentCrawler/JKCommentCrawler.sh cron_backfill
 ## 5分おきに実行
 # */5 * * * * sudo -u ubuntu /home/ubuntu/JKCommentCrawler/JKCommentCrawler.sh cron_minutes
 
@@ -24,7 +26,7 @@ LOG_DIR="${SCRIPT_DIR}/log"
 LOG_DATE=$(date +%F)
 RUN_MODE=${1:-normal}
 case "$RUN_MODE" in
-    cron_minutes|cron_daily|normal) ;;
+    cron_minutes|cron_daily|cron_backfill|normal) ;;
     *) echo "Unknown run mode: $RUN_MODE" >&2; exit 2 ;;
 esac
 mkdir -p "${LOG_DIR}/${LOG_DATE}"
@@ -85,7 +87,7 @@ trap 'exit 143' TERM
 printf '[%s] START mode=%s pid=%s\n' "$(date --iso-8601=seconds)" "$RUN_MODE" "$$"
 
 # 収集から push まで同じロックを保持し、5分を超えた処理と次の cron が重なるのを防ぐ
-## 日次収集は毎時0分の収集と重なりやすいため、最大15分待って前日分の収集機会を確保する
+## 日次収集や2〜3日前分の再収集は毎時0分の収集と重なりやすいため、最大15分待って収集機会を確保する
 lock_timeout=0
 if [[ "$RUN_MODE" != cron_minutes ]]; then
     lock_timeout=900
@@ -153,6 +155,24 @@ elif [[ $RUN_MODE = 'cron_daily' ]]; then
     echo 'JKCommentCrawler.sh (Cron daily)'
     run_with_timeout 30m "${SCRIPT_DIR}/.venv/bin/python" -u -m jkcommentcrawler all "$(date -d '-1 day' +%Y/%m/%d)" --save-dataset-structure-json --force \
         || COLLECTION_EXIT=$?
+
+# Cron（2〜3日前分の再収集）
+elif [[ $RUN_MODE = 'cron_backfill' ]]; then
+
+    # 2日前・3日前分の JKCommentCrawler を実行（1日超の障害からの自動復旧）
+    ## --force は両方の取得元が正常に取得できたチャンネルにだけ効き、片側欠損時は既存のサイズ保護が働く
+    echo 'JKCommentCrawler.sh (Cron backfill)'
+    backfill_base_date=$(date +%F)
+    for days_ago in 2 3; do
+        target_date=$(date -d "${backfill_base_date} -${days_ago} day" +%Y/%m/%d)
+        echo "Backfilling comments for ${target_date} (${days_ago} days ago)."
+        day_exit=0
+        run_with_timeout 30m "${SCRIPT_DIR}/.venv/bin/python" -u -m jkcommentcrawler all "$target_date" --save-dataset-structure-json --force \
+            || day_exit=$?
+        if [[ "$day_exit" -ne 0 && "$COLLECTION_EXIT" -eq 0 ]]; then
+            COLLECTION_EXIT=$day_exit
+        fi
+    done
 
 # 通常実行
 else
